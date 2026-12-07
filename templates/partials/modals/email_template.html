@@ -47,6 +47,7 @@
 </div>
 
 <script id="bulk-bcc-data" type="application/json">{{ valid_bcc_emails | default([]) | tojson }}</script>
+<script id="expiring-reminder-ids" type="application/json">{{ expiring_reminder_ids | default([]) | tojson }}</script>
 <script>
     const CURRENT_MONTH_LABEL = {{ current_month_label | default("") | tojson }};
     const DEFAULT_EMAIL_SUBJECT = "IPTV Subscription Renewal Reminder ({month})";
@@ -125,6 +126,54 @@
         }
     }
 
+
+    function getExpiringReminderIds() {
+        try {
+            const raw = document.getElementById("expiring-reminder-ids").textContent;
+            const parsed = JSON.parse(raw);
+            return Array.isArray(parsed) ? parsed.map(Number).filter((n) => n > 0) : [];
+        } catch (err) {
+            return [];
+        }
+    }
+
+    function markSubscribersReminded(ids) {
+        const unique = [...new Set((ids || []).map(Number).filter((n) => n > 0))];
+        if (!unique.length) return Promise.resolve(null);
+        return fetch("/subscribers/mark-reminded", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            credentials: "same-origin",
+            body: JSON.stringify({ ids: unique }),
+        })
+            .then((r) => r.json().then((data) => ({ ok: r.ok, data })))
+            .then(({ ok, data }) => {
+                if (!ok || data.error) return null;
+                showReminderChips(data.ids || unique, data.reminded_at || "");
+                return data;
+            })
+            .catch(() => null);
+    }
+
+    function showReminderChips(ids, remindedAt) {
+        (ids || []).forEach((id) => {
+            const title = remindedAt ? ("Payment reminder opened " + remindedAt) : "Payment reminder opened recently";
+            document.querySelectorAll('[data-reminder-cell="' + id + '"], [data-reminder-notify="' + id + '"]').forEach((cell) => {
+                if (cell.querySelector(".reminder-chip")) {
+                    const chip = cell.querySelector(".reminder-chip");
+                    chip.setAttribute("title", title);
+                    return;
+                }
+                const chip = document.createElement("span");
+                chip.className = "reminder-chip inline-flex items-center px-2.5 py-1 rounded-md text-xs font-extrabold uppercase tracking-wider text-white shadow";
+                chip.style.cssText = "background:#d97706;box-shadow:0 0 0 2px #fcd34d,0 1px 2px rgba(0,0,0,.15);";
+                chip.textContent = "Reminded";
+                chip.title = title;
+                cell.appendChild(chip);
+            });
+        });
+    }
+
     function openSingleExpiringEmail(btn) {
         const d = btn.dataset;
         const first = (d.firstname || "there").trim() || "there";
@@ -141,6 +190,9 @@
         if (typeof logClientEvent === "function") {
             logClientEvent("Email", "Opened Expiring Reminder Email", first + " <" + to + "> (userid: " + userid + ", exp: " + expiry + ")");
         }
+
+        const subId = Number(d.id || 0);
+        if (subId) markSubscribersReminded([subId]);
 
         const subject = "Subscription Renewal Reminder (" + userid + ")";
         const body = [
@@ -189,6 +241,9 @@
             alert("Because there are many BCC addresses, your email body was copied to your clipboard—press Cmd+V inside the compose window.");
         } else {
             window.open(fullMailto, "_blank", "noopener,noreferrer");
+        }
+        if (bccCount > 0) {
+            markSubscribersReminded(getExpiringReminderIds());
         }
         return false;
     }

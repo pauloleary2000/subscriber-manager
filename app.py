@@ -838,7 +838,13 @@ def index():
             }
             finance_config = dict(FINANCE_DEFAULTS)
 
+    reminder_map_raw = _load_renewal_reminder_map(conn)
+    reminder_map = _prune_renewal_reminder_map(reminder_map_raw)
+    if len(reminder_map) != len(reminder_map_raw):
+        _save_renewal_reminder_map(conn, reminder_map)
     conn.close()
+
+    _apply_renewal_reminder_flags(all_subscribers, reminder_map)
 
     counts = {
         "all": len(all_subscribers),
@@ -945,6 +951,7 @@ def index():
         active_filter=active_filter,
         counts=counts,
         expiring_month_list=expiring_month_list,
+        expiring_reminder_ids=[s["id"] for s in expiring_month_list if s.get("has_valid_email")],
         bulk_extend_candidates=bulk_extend_candidates,
         bulk_extend_total_people=bulk_extend_total_people,
         valid_bcc_emails=", ".join(valid_bcc_emails),
@@ -1561,6 +1568,62 @@ def _save_stale_notice_map(conn, notice_map):
     set_setting(conn, "stale_xui_notices", json.dumps(notice_map))
 
 
+REMINDER_RECENT_DAYS = 30
+REMINDER_PRUNE_DAYS = 90
+
+
+def _load_renewal_reminder_map(conn):
+    raw = get_setting(conn, "renewal_reminders", "{}")
+    try:
+        data = json.loads(raw or "{}")
+        return data if isinstance(data, dict) else {}
+    except Exception:
+        return {}
+
+
+def _save_renewal_reminder_map(conn, reminder_map):
+    set_setting(conn, "renewal_reminders", json.dumps(reminder_map))
+
+
+def _parse_reminder_at(value):
+    raw = (value or "").strip()
+    if not raw:
+        return None
+    for fmt in ("%Y-%m-%d %H:%M:%S", "%Y-%m-%dT%H:%M:%S", "%Y-%m-%d"):
+        try:
+            return datetime.strptime(raw[:19] if fmt != "%Y-%m-%d" else raw[:10], fmt)
+        except ValueError:
+            continue
+    return None
+
+
+def _prune_renewal_reminder_map(reminder_map, now=None):
+    now = now or datetime.now()
+    cutoff = now - timedelta(days=REMINDER_PRUNE_DAYS)
+    pruned = {}
+    for key, entry in (reminder_map or {}).items():
+        if not isinstance(entry, dict):
+            continue
+        reminded_at = _parse_reminder_at(entry.get("reminded_at"))
+        if reminded_at is None or reminded_at >= cutoff:
+            pruned[str(key)] = entry
+    return pruned
+
+
+def _apply_renewal_reminder_flags(subscribers, reminder_map, now=None):
+    """Attach reminder_sent_at / reminded_recently onto subscriber dicts."""
+    now = now or datetime.now()
+    recent_cutoff = now - timedelta(days=REMINDER_RECENT_DAYS)
+    for sub in subscribers:
+        entry = reminder_map.get(str(sub.get("id"))) or reminder_map.get(sub.get("id"))
+        reminded_at = None
+        if isinstance(entry, dict):
+            reminded_at = _parse_reminder_at(entry.get("reminded_at"))
+        sub["reminder_sent_at"] = reminded_at.strftime("%Y-%m-%d %H:%M:%S") if reminded_at else ""
+        sub["reminded_recently"] = bool(reminded_at and reminded_at >= recent_cutoff)
+    return subscribers
+
+
 @app.route("/xui/stale-accounts", methods=["GET"])
 def xui_stale_accounts():
     """
@@ -1715,6 +1778,80 @@ def xui_stale_mark_notified():
     finally:
         conn.close()
 
+
+
+@app.route("/subscribers/mark-reminded", methods=["POST"])
+def mark_subscribers_reminded():
+    """
+    Record that renewal payment reminder compose was opened for subscriber IDs.
+    Body JSON: { "ids": [1, 2, ...] }
+    """
+    if "user" not in session:
+        return jsonify({"error": "Not authenticated"}), 401
+
+    payload = request.get_json(silent=True) or {}
+    raw_ids = payload.get("ids") or []
+    if isinstance(raw_ids, (str, int)):
+        raw_ids = [raw_ids]
+    ids = []
+    seen = set()
+    for raw in raw_ids:
+        try:
+            sid = int(raw)
+        except (TypeError, ValueError):
+            continue
+        if sid <= 0 or sid in seen:
+            continue
+        seen.add(sid)
+        ids.append(sid)
+    if not ids:
+        return jsonify({"error": "No subscriber ids provided."}), 400
+
+    reminded_at = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    conn = get_db_connection()
+    try:
+        cursor = conn.cursor(dictionary=True)
+        format_ids = ",".join(["%s"] * len(ids))
+        cursor.execute(
+            f"SELECT id, userid, email FROM {TABLE} WHERE id IN ({format_ids})",
+            tuple(ids),
+        )
+        rows = {int(r["id"]): r for r in cursor.fetchall()}
+        cursor.close()
+
+        reminder_map = _prune_renewal_reminder_map(_load_renewal_reminder_map(conn))
+        marked = []
+        for sid in ids:
+            row = rows.get(sid)
+            if not row:
+                continue
+            reminder_map[str(sid)] = {
+                "reminded_at": reminded_at,
+                "userid": (row.get("userid") or "").strip(),
+                "email": (row.get("email") or "").strip(),
+            }
+            marked.append(sid)
+
+        if not marked:
+            return jsonify({"error": "No matching subscribers found."}), 404
+
+        _save_renewal_reminder_map(conn, reminder_map)
+        log_event(
+            "Email",
+            "Marked Renewal Reminder Sent",
+            f"Reminded {len(marked)} subscriber(s) at {reminded_at}: "
+            + ", ".join(str(i) for i in marked[:12])
+            + ("..." if len(marked) > 12 else ""),
+            conn=conn,
+        )
+        return jsonify({
+            "ok": True,
+            "reminded_at": reminded_at,
+            "ids": marked,
+            "count": len(marked),
+        })
+    finally:
+        conn.close()
 
 
 @app.route("/xui/stale-accounts/action", methods=["POST"])

@@ -50,8 +50,15 @@
                             <td class="p-3"><span class="px-2 py-0.5 bg-amber-100 text-amber-800 rounded text-xs font-semibold">{{ sub.expirydate }}</span></td>
                             <td class="p-3 text-slate-600">{{ sub.email or 'No email' }}</td>
                             <td class="p-3 text-right">
+                                <div class="inline-flex flex-wrap items-center justify-end gap-1.5" data-reminder-notify="{{ sub.id }}">
+                                {% if sub.reminded_recently %}
+                                    <span class="reminder-chip inline-flex items-center px-2.5 py-1 rounded-md text-xs font-extrabold uppercase tracking-wider text-white shadow"
+                                          style="background:#d97706;box-shadow:0 0 0 2px #fcd34d,0 1px 2px rgba(0,0,0,.15);"
+                                          title="Payment reminder opened {{ sub.reminder_sent_at }}">Reminded</span>
+                                {% endif %}
                                 {% if sub.has_valid_email %}
                                     <button type="button"
+                                            data-id="{{ sub.id }}"
                                             data-firstname="{{ sub.firstname or '' }}"
                                             data-email="{{ sub.email or '' }}"
                                             data-userid="{{ sub.userid or 'N/A' }}"
@@ -62,6 +69,7 @@
                                 {% else %}
                                     <span class="text-xs text-slate-400 italic">No valid email</span>
                                 {% endif %}
+                                </div>
                             </td>
                         </tr>
                         {% endfor %}

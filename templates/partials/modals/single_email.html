@@ -36,7 +36,7 @@
                         class="px-4 py-2 bg-slate-200 hover:bg-slate-300 text-slate-700 text-xs font-semibold rounded-lg transition">
                     Cancel
                 </button>
-                <a id="singleEmailComposeLink" href="#" target="_blank" rel="noopener noreferrer" onclick="updateSingleEmailLinks(); if (typeof logClientEvent === 'function') { const _to = (document.getElementById('singleEmailTo')?.value || '').trim(); const _su = (document.getElementById('singleEmailSubject')?.value || '').trim(); logClientEvent('Email', 'Opened Subscriber Email', (_to || 'unknown') + ' — ' + _su); }"
+                <a id="singleEmailComposeLink" href="#" target="_blank" rel="noopener noreferrer" onclick="updateSingleEmailLinks(); maybeMarkSingleEmailReminded(); if (typeof logClientEvent === 'function') { const _to = (document.getElementById('singleEmailTo')?.value || '').trim(); const _su = (document.getElementById('singleEmailSubject')?.value || '').trim(); logClientEvent('Email', 'Opened Subscriber Email', (_to || 'unknown') + ' — ' + _su); }"
                    class="px-4 py-2 bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold rounded-lg shadow-sm transition">
                     Open in Gmail (613koditv)
                 </a>
@@ -46,6 +46,16 @@
 </div>
 
 <script>
+
+function maybeMarkSingleEmailReminded() {
+    const subject = (document.getElementById("singleEmailSubject")?.value || "").toLowerCase();
+    const looksLikeReminder = subject.includes("renewal") || subject.includes("reminder");
+    if (!looksLikeReminder || !activeSingleEmailSubId) return;
+    if (typeof markSubscribersReminded === "function") {
+        markSubscribersReminded([activeSingleEmailSubId]);
+    }
+}
+
 function updateSingleEmailLinks() {
     const to = document.getElementById("singleEmailTo").value.trim();
     const subject = document.getElementById("singleEmailSubject").value;
@@ -59,12 +69,15 @@ function updateSingleEmailLinks() {
     document.getElementById("singleEmailComposeLink").setAttribute("href", gmailUrl);
 }
 
+let activeSingleEmailSubId = 0;
+
 function openSingleEmailModal(btn) {
     const first = btn.dataset.firstname || "there";
     const email = btn.dataset.email || "";
     const userid = btn.dataset.userid || "N/A";
     const expiry = btn.dataset.expirydate || "upcoming";
     const conns = btn.dataset.connections || "1";
+    activeSingleEmailSubId = Number(btn.dataset.id || 0) || 0;
 
     document.getElementById("singleEmailTo").value = email;
     document.getElementById("singleEmailSubject").value = "Subscription Renewal Reminder (" + userid + ")";

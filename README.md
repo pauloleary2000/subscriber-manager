@@ -55,7 +55,7 @@ Admin UI captures. Subscriber names/emails in list views are blurred or omitted.
 - **XUI Sync** — automatic reseller login to fetch/refresh `PHPSESSID`, credits, lines expiring in 7 days, Find Next Slot (manual cookie paste still available)
 - **Expired XUI** — scan lines expired ~3+ months, Gmail deletion warnings (saved or one-time email), then disable or permanently delete lines in XUI (admin)
 - **UserID Map** — allocation overview of shared accounts / connections
-- **Notify Expiring** — per-subscriber and BCC renewal email helpers (Gmail)
+- **Notify Expiring** — per-subscriber and BCC renewal email helpers (Gmail); a **Reminded** chip shows for 30 days after a payment-reminder compose is opened
 - **Announcement Email** — draft/send to active or all subscribers (admin)
 - **Welcome / onboarding email** — credentials + setup + optional PayPal links
 - **Test Service** — 16:9 popup that signs into the webplayer and opens Live Sports
@@ -74,7 +74,7 @@ Admin UI captures. Subscriber names/emails in list views are blurred or omitted.
 | Add / edit subscribers | ✓ | ✓ |
 | Find Next Slot | ✓ | ✓ |
 | UserID Map | ✓ | ✓ |
-| Notify Expiring / Welcome / Email | ✓ | ✓ |
+| Notify Expiring / Welcome / Email / reminder chip | ✓ | ✓ |
 | Test Service | ✓ | ✓ |
 | Telegram messages (read; if `TELEGRAM_ENABLED`) | ✓ | ✓ |
 | XUI Sync (auto login / cookie) / credits / extend / bulk extend | | ✓ |
@@ -220,6 +220,13 @@ session can both be active.
 With sync enabled, +1M / +3M / +1Y and bulk extend can deduct reseller credits
 after live expiration checks (including the rolling 14-day renewal window).
 
+## Notify Expiring / Reminded chip
+
+Opening a payment-reminder compose (Notify Expiring single/bulk, or row **Email**
+when the subject contains “renewal”/“reminder”) records the subscriber in
+`app_settings.renewal_reminders`. A sky **Reminded** chip appears on the
+subscriber table and Notify Expiring modal for **30 days**.
+
 ## Expired XUI
 
 Admin cleanup for XUI lines that have been expired for a long time. Requires an
@@ -325,6 +332,7 @@ Coverage in `tests/`:
 - Dropdown nav visibility by role
 - Test Service bridge (top-level login, no iframe auth)
 - Expired XUI scan + mark-notified + disable/delete (fake `XUIClient`)
+- Renewal reminder mark-sent + 30-day Reminded chip
 - XUI automated login / PHPSESSID refresh (HTTP mocked)
 - Revenue & Credits ledger, monthly summary, rates, and extension auto-logging
 - Date/email helpers
