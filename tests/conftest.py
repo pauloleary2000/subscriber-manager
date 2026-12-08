@@ -164,6 +164,9 @@ class FakeCursor:
             elif "where id in (" in low and params:
                 id_set = {int(p) for p in params}
                 rows = [r for r in rows if r["id"] in id_set]
+            elif "lower(trim(userid))=lower(%s)" in low and params:
+                uid = str(params[0]).strip().lower()
+                rows = [r for r in rows if (r.get("userid") or "").strip().lower() == uid]
             if "userid is not null" in low:
                 rows = [r for r in rows if (r.get("userid") or "").strip()]
             if "like %s" in low and params:

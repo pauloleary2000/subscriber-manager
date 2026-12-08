@@ -1,23 +1,33 @@
 {# partial: partials/system_status.html (extracted from index.html) #}
 <script>
+function shortStatusLabel(info) {
+    if (!info) return "—";
+    if (info.state === "ok") return "OK";
+    if (info.state === "warn") return "Warn";
+    return "Down";
+}
+
 function applyServiceBadge(prefix, info) {
     const dot = document.getElementById(prefix + "StatusDot");
     const txt = document.getElementById(prefix + "StatusText");
     const box = document.getElementById(prefix + "StatusBox");
-    if (!dot || !txt || !box || !info) return;
+    if (!dot || !box || !info) return;
 
+    // Timing / full detail stays in tooltip; visible text is a short label only
     box.title = info.detail || info.label || "";
-    txt.textContent = info.label || "Unknown";
+    if (txt) {
+        txt.textContent = shortStatusLabel(info);
+    }
 
     if (info.state === "ok") {
         dot.className = "w-2.5 h-2.5 rounded-full bg-emerald-500";
-        txt.className = "font-medium text-emerald-700";
+        if (txt) txt.className = "font-medium text-emerald-700";
     } else if (info.state === "warn") {
         dot.className = "w-2.5 h-2.5 rounded-full bg-amber-500";
-        txt.className = "font-medium text-amber-700";
+        if (txt) txt.className = "font-medium text-amber-700";
     } else {
         dot.className = "w-2.5 h-2.5 rounded-full bg-rose-500";
-        txt.className = "font-medium text-rose-700";
+        if (txt) txt.className = "font-medium text-rose-700";
     }
 }
 
@@ -25,11 +35,13 @@ function refreshSystemStatus() {
     ["xui", "webplayer"].forEach(p => {
         const dot = document.getElementById(p + "StatusDot");
         const txt = document.getElementById(p + "StatusText");
+        const box = document.getElementById(p + "StatusBox");
         if (dot) dot.className = "w-2.5 h-2.5 rounded-full bg-slate-300 animate-pulse";
         if (txt) {
             txt.className = "text-slate-500";
-            txt.textContent = "Checking...";
+            txt.textContent = "…";
         }
+        if (box) box.title = "Checking...";
     });
 
     fetch("/system-status")
@@ -39,11 +51,11 @@ function refreshSystemStatus() {
             applyServiceBadge("xui", data.xui);
             applyServiceBadge("webplayer", data.webplayer);
             const ts = document.getElementById("statusCheckedAt");
-            if (ts && data.checked_at) ts.textContent = "Checked " + data.checked_at;
+            if (ts && data.checked_at) ts.textContent = data.checked_at;
         })
         .catch(() => {
-            applyServiceBadge("xui", { state: "down", label: "Check failed" });
-            applyServiceBadge("webplayer", { state: "down", label: "Check failed" });
+            applyServiceBadge("xui", { state: "down", label: "Check failed", detail: "Check failed" });
+            applyServiceBadge("webplayer", { state: "down", label: "Check failed", detail: "Check failed" });
         });
 }
 

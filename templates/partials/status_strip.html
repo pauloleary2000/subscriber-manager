@@ -1,22 +1,56 @@
 {# partial: partials/status_strip.html (extracted from index.html) #}
     {% if is_admin %}
-    <!-- Live Service Status Strip (XUI Panel & Webplayer) -->
-    <div class="mb-4 bg-white border border-slate-200 rounded-xl px-4 py-2.5 shadow-sm flex flex-wrap items-center justify-between gap-3 text-xs">
-        <div class="flex flex-wrap items-center gap-4">
-            <div class="inline-flex items-center gap-2" id="xuiStatusBox" title="Checking XUI Admin Panel...">
-                <span id="xuiStatusDot" class="w-2.5 h-2.5 rounded-full bg-slate-300 animate-pulse"></span>
-                <span class="font-semibold text-slate-700">XUI Panel:</span>
-                <span id="xuiStatusText" class="text-slate-500">Checking...</span>
-            </div>
-            <span class="text-slate-300 hidden sm:inline">|</span>
-            <div class="inline-flex items-center gap-2" id="webplayerStatusBox" title="Checking iptvottawa.ca/webplayer...">
-                <span id="webplayerStatusDot" class="w-2.5 h-2.5 rounded-full bg-slate-300 animate-pulse"></span>
-                <a href="https://iptvottawa.ca/webplayer" target="_blank" rel="noopener noreferrer"
-                   class="font-semibold text-slate-700 hover:text-sky-600 underline decoration-slate-300">Webplayer:</a>
-                <span id="webplayerStatusText" class="text-slate-500">Checking...</span>
-            </div>
+    {% if xui_enabled %}
+    <!-- XUI lines expiring soon (3d / 7d) — shown only when counts > 0 -->
+    <div id="xuiExpiringBanner" class="hidden mb-4 rounded-xl border px-4 py-3 shadow-sm flex flex-wrap items-center justify-between gap-3 text-sm"
+         data-xui-expiring-banner="1"
+         role="status">
+        <div class="flex flex-wrap items-center gap-2 min-w-0">
+            <span class="font-bold uppercase tracking-wide text-xs" id="xuiExpiringBannerLabel">XUI expiring</span>
+            <span id="xuiExpiringBannerText" class="font-medium"></span>
         </div>
-        <div class="flex items-center gap-2.5 text-slate-400">
+        <div class="flex items-center gap-2 shrink-0">
+            <button type="button" id="xuiExpiringBannerOpen"
+                    class="px-3 py-1.5 rounded-lg text-xs font-semibold bg-white/80 hover:bg-white border border-black/10 transition cursor-pointer">
+                Open Expiring (7d)
+            </button>
+            <button type="button" id="xuiExpiringBannerDismiss"
+                    class="px-2.5 py-1.5 rounded-lg text-xs font-semibold text-slate-600 hover:bg-black/5 transition cursor-pointer"
+                    title="Dismiss until next page load">
+                Dismiss
+            </button>
+        </div>
+    </div>
+    {% endif %}
+    <!-- Compact status lights + finance -->
+    <div class="mb-4 bg-white border border-slate-200 rounded-xl px-4 py-2 shadow-sm flex flex-nowrap items-center justify-between gap-3 text-xs overflow-x-auto">
+        <div class="inline-flex items-center gap-3 shrink-0 whitespace-nowrap">
+            <div class="inline-flex items-center gap-1.5" id="xuiStatusBox" title="Checking XUI Admin Panel...">
+                <span id="xuiStatusDot" class="w-2.5 h-2.5 rounded-full bg-slate-300 animate-pulse"></span>
+                <span class="font-semibold text-slate-700">XUI</span>
+                <span id="xuiStatusText" class="text-slate-500">…</span>
+            </div>
+            {% if xui_enabled %}
+            <button type="button" class="inline-flex items-center gap-1.5 cursor-pointer bg-transparent border-0 p-0"
+                    id="xuiExpiryStatusBox" title="Checking XUI line expiry..." data-xui-expiry-status="1">
+                <span id="xuiExpiryStatusDot" class="w-2.5 h-2.5 rounded-full bg-slate-300 animate-pulse"></span>
+                <span class="font-semibold text-slate-700">Expiry</span>
+                <span id="xuiExpiryStatusText" class="font-medium text-slate-500 tabular-nums">…</span>
+            </button>
+            {% endif %}
+            <div class="inline-flex items-center gap-1.5" id="webplayerStatusBox" title="Checking webplayer...">
+                <span id="webplayerStatusDot" class="w-2.5 h-2.5 rounded-full bg-slate-300 animate-pulse"></span>
+                <span class="font-semibold text-slate-700">Webplayer</span>
+                <span id="webplayerStatusText" class="text-slate-500">…</span>
+            </div>
+            <button type="button" onclick="refreshSystemStatus()"
+                    class="px-2 py-0.5 rounded-md bg-slate-100 hover:bg-slate-200 text-slate-600 font-semibold transition cursor-pointer"
+                    title="Recheck XUI Panel and Webplayer">
+                Check
+            </button>
+            <span id="statusCheckedAt" class="text-slate-400"></span>
+        </div>
+        <div class="inline-flex items-center gap-2 shrink-0 whitespace-nowrap">
             {% if finance_pill %}
             <button type="button" id="financeSummaryPill" onclick="openFinanceModal()"
                     title="Open Monthly Revenue vs Credit Spend summary"
@@ -31,11 +65,116 @@
                 </span>
             </button>
             {% endif %}
-            <span id="statusCheckedAt"></span>
-            <button type="button" onclick="refreshSystemStatus()"
-                    class="px-2.5 py-1 rounded-md bg-slate-100 hover:bg-slate-200 text-slate-700 font-semibold transition cursor-pointer">
-                Check Now
-            </button>
         </div>
     </div>
+    {% if xui_enabled %}
+    <script>
+    (function () {
+        const STORAGE_KEY = "xuiExpiringBannerDismissed";
+
+        function els() {
+            return {
+                banner: document.getElementById("xuiExpiringBanner"),
+                textEl: document.getElementById("xuiExpiringBannerText"),
+                openBtn: document.getElementById("xuiExpiringBannerOpen"),
+                dismissBtn: document.getElementById("xuiExpiringBannerDismiss"),
+                expiryDot: document.getElementById("xuiExpiryStatusDot"),
+                expiryTxt: document.getElementById("xuiExpiryStatusText"),
+                expiryBox: document.getElementById("xuiExpiryStatusBox"),
+            };
+        }
+
+        function setExpiryStatus(count3d, count7d, errMsg) {
+            const { expiryDot, expiryTxt, expiryBox } = els();
+            if (!expiryDot || !expiryTxt || !expiryBox) return;
+            if (errMsg) {
+                expiryDot.className = "w-2.5 h-2.5 rounded-full bg-slate-400";
+                expiryTxt.className = "font-medium text-slate-500 tabular-nums";
+                expiryTxt.textContent = "";
+                expiryBox.title = errMsg;
+                return;
+            }
+            if (!count7d && !count3d) {
+                expiryDot.className = "w-2.5 h-2.5 rounded-full bg-emerald-500";
+                expiryTxt.className = "font-medium text-emerald-700 tabular-nums";
+                expiryTxt.textContent = "OK";
+                expiryBox.title = "All XUI lines more than 7 days from expiry";
+                return;
+            }
+            if (count3d > 0) {
+                expiryDot.className = "w-2.5 h-2.5 rounded-full bg-rose-500";
+                expiryTxt.className = "font-medium text-rose-700 tabular-nums";
+            } else {
+                expiryDot.className = "w-2.5 h-2.5 rounded-full bg-amber-500";
+                expiryTxt.className = "font-medium text-amber-700 tabular-nums";
+            }
+            expiryTxt.textContent = count3d + "/" + count7d;
+            expiryBox.title = count3d + " within 3 days · " + count7d + " within 7 days — click for Expiring (7d)";
+        }
+
+        function showBanner(count3d, count7d) {
+            const { banner, textEl } = els();
+            if (!banner || !textEl) return;
+            if (sessionStorage.getItem(STORAGE_KEY) === "1") return;
+            if (!count7d && !count3d) {
+                banner.classList.add("hidden");
+                return;
+            }
+            banner.className = count3d > 0
+                ? "mb-4 rounded-xl border px-4 py-3 shadow-sm flex flex-wrap items-center justify-between gap-3 text-sm border-rose-300 bg-rose-50 text-rose-950"
+                : "mb-4 rounded-xl border px-4 py-3 shadow-sm flex flex-wrap items-center justify-between gap-3 text-sm border-amber-300 bg-amber-50 text-amber-950";
+            textEl.textContent = count3d + " within 3 days · " + count7d + " within 7 days";
+            banner.classList.remove("hidden");
+        }
+
+        function wireClicks() {
+            const { openBtn, dismissBtn, expiryBox, banner } = els();
+            if (openBtn && !openBtn.dataset.wired) {
+                openBtn.dataset.wired = "1";
+                openBtn.addEventListener("click", function () {
+                    if (typeof openXuiExpiringModal === "function") openXuiExpiringModal();
+                });
+            }
+            if (dismissBtn && !dismissBtn.dataset.wired) {
+                dismissBtn.dataset.wired = "1";
+                dismissBtn.addEventListener("click", function () {
+                    sessionStorage.setItem(STORAGE_KEY, "1");
+                    if (banner) banner.classList.add("hidden");
+                });
+            }
+            if (expiryBox && !expiryBox.dataset.wired) {
+                expiryBox.dataset.wired = "1";
+                expiryBox.addEventListener("click", function () {
+                    if (typeof openXuiExpiringModal === "function") openXuiExpiringModal();
+                });
+            }
+        }
+
+        function loadExpiry() {
+            wireClicks();
+            fetch("/xui/expiring-week", { credentials: "same-origin" })
+                .then(function (r) { return r.json().then(function (data) { return { ok: r.ok, data: data }; }); })
+                .then(function (res) {
+                    if (!res.ok || res.data.error) {
+                        setExpiryStatus(0, 0, (res.data && res.data.error) || "Failed to load");
+                        return;
+                    }
+                    const c3 = Number(res.data.count_3d || 0);
+                    const c7 = Number(res.data.count_7d || 0);
+                    setExpiryStatus(c3, c7);
+                    showBanner(c3, c7);
+                })
+                .catch(function () {
+                    setExpiryStatus(0, 0, "Network error");
+                });
+        }
+
+        if (document.readyState === "loading") {
+            document.addEventListener("DOMContentLoaded", loadExpiry);
+        } else {
+            loadExpiry();
+        }
+    })();
+    </script>
+    {% endif %}
     {% endif %}

@@ -52,7 +52,7 @@ Admin UI captures. Subscriber names/emails in list views are blurred or omitted.
 - **Subscriber CRUD** — add, edit, search, filter (all / active / expiring / expired)
 - **Quick extend** — +1M / +3M / +1Y (local DB, optionally synced to XUI)
 - **Bulk extend** — expired & expiring-this-month accounts, shared User ID aware
-- **XUI Sync** — automatic reseller login to fetch/refresh `PHPSESSID`, credits, lines expiring in 7 days, Find Next Slot (manual cookie paste still available)
+- **XUI Sync** — automatic reseller login to fetch/refresh `PHPSESSID`, credits, lines expiring in 7 days, Find Next Slot (manual cookie paste still available); compact status lights for XUI / Expiry / Webplayer plus a warning banner when lines expire within 3 or 7 days (admin)
 - **Expired XUI** — scan lines expired ~3+ months, Gmail deletion warnings (saved or one-time email), then disable or permanently delete lines in XUI (admin)
 - **UserID Map** — allocation overview of shared accounts / connections
 - **Notify Expiring** — per-subscriber and BCC renewal email helpers (Gmail); a **Reminded** chip shows for 30 days after a payment-reminder compose is opened
@@ -64,7 +64,7 @@ Admin UI captures. Subscriber names/emails in list views are blurred or omitted.
 - **Activity Log** — audited dashboard actions (1-year retention)
 - **DB Backup** — download a `.sql` dump of the subscribers table
 - **Restore DB** — upload a previous `.sql` backup and restore the subscribers table (admin; `fetch` POST)
-- **System status** — live XUI panel + webplayer health strip (admin)
+- **System status** — compact XUI / Expiry / Webplayer lights + revenue pill (admin)
 
 ## Roles
 
@@ -220,12 +220,20 @@ session can both be active.
 With sync enabled, +1M / +3M / +1Y and bulk extend can deduct reseller credits
 after live expiration checks (including the rolling 14-day renewal window).
 
+The admin status strip uses compact **indicator lights** with short labels
+(**XUI OK**, **Expiry OK**, **Webplayer OK** — or Warn/Down). Timing and detail
+stay in the hover tooltip. **Expiry** is green when nothing is due within 7 days;
+amber/rose shows `3d/7d` counts and also raises a dismissible warning banner with
+**Open Expiring (7d)**. Click **Expiry** to open that modal.
+
 ## Notify Expiring / Reminded chip
 
 Opening a payment-reminder compose (Notify Expiring single/bulk, or row **Email**
 when the subject contains “renewal”/“reminder”) records the subscriber in
-`app_settings.renewal_reminders`. A sky **Reminded** chip appears on the
-subscriber table and Notify Expiring modal for **30 days**.
+`app_settings.renewal_reminders`. An amber **Reminded** chip appears on the
+subscriber table and Notify Expiring modal for **30 days**, while the account is
+still expiring/expired. Extending the account (or otherwise making it active /
+up to date) clears the flag.
 
 ## Expired XUI
 
@@ -333,6 +341,7 @@ Coverage in `tests/`:
 - Test Service bridge (top-level login, no iframe auth)
 - Expired XUI scan + mark-notified + disable/delete (fake `XUIClient`)
 - Renewal reminder mark-sent + 30-day Reminded chip
+- XUI expiring 3d/7d banner counts (fake `XUIClient`)
 - XUI automated login / PHPSESSID refresh (HTTP mocked)
 - Revenue & Credits ledger, monthly summary, rates, and extension auto-logging
 - Date/email helpers

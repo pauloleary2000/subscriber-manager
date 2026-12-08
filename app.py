@@ -842,9 +842,6 @@ def index():
     reminder_map = _prune_renewal_reminder_map(reminder_map_raw)
     if len(reminder_map) != len(reminder_map_raw):
         _save_renewal_reminder_map(conn, reminder_map)
-    conn.close()
-
-    _apply_renewal_reminder_flags(all_subscribers, reminder_map)
 
     counts = {
         "all": len(all_subscribers),
@@ -879,6 +876,19 @@ def index():
             filtered_subscribers.append(sub)
         elif active_filter == status:
             filtered_subscribers.append(sub)
+
+    # Active/up-to-date accounts should not keep a Reminder flag
+    up_to_date_ids = [
+        s["id"] for s in all_subscribers
+        if s.get("expiry_status") == "active" and str(s["id"]) in reminder_map
+    ]
+    if up_to_date_ids:
+        _clear_renewal_reminders(conn, up_to_date_ids)
+        for sid in up_to_date_ids:
+            reminder_map.pop(str(sid), None)
+
+    _apply_renewal_reminder_flags(all_subscribers, reminder_map)
+    conn.close()
 
     valid_bcc_emails = [s["email"].strip() for s in expiring_month_list if s["has_valid_email"]]
 
@@ -1236,6 +1246,8 @@ def extend_subscriber(sub_id):
                     notes=f"+{label} ({new_expiry_str})",
                 )
 
+        _clear_renewal_reminders(conn, [sub_id])
+
         flash(
             f"Extended {sub['firstname']} {sub['lastname']} (#{sub_id}) locally by {label} "
             f"({format_db_date(base_date)} -> {new_expiry_str})",
@@ -1283,6 +1295,7 @@ def bulk_extend_subscribers():
     succeeded_userids = set()
     selected_paid_subs = []
     seen_sub_ids = set()
+    clear_reminder_ids = []
     label = "1 year" if months == 12 else f"{months} month{'s' if months > 1 else ''}"
 
     for raw_id in sub_ids:
@@ -1332,9 +1345,16 @@ def bulk_extend_subscribers():
             )
             updated_rows = cursor.rowcount
             succeeded_userids.add(uid_key)
+            # Clear reminder flags for every local row sharing this userid
+            cursor.execute(
+                f"SELECT id FROM {TABLE} WHERE LOWER(TRIM(userid))=LOWER(%s)",
+                (uid_clean,),
+            )
+            clear_reminder_ids.extend(int(r["id"]) for r in cursor.fetchall())
         else:
             cursor.execute(f"UPDATE {TABLE} SET expirydate=%s WHERE id=%s", (new_expiry_str, sub_id))
             updated_rows = 1
+            clear_reminder_ids.append(sub_id)
         conn.commit()
 
         if xui_enabled and client:
@@ -1391,6 +1411,7 @@ def bulk_extend_subscribers():
             f"Extended {len(succeeded)} account(s) by {label}{' (XUI synced)' if xui_enabled else ' (local only)'}: {', '.join(succeeded[:10])}{'...' if len(succeeded) > 10 else ''}",
             conn=conn,
         )
+        _clear_renewal_reminders(conn, clear_reminder_ids)
 
     cursor.close()
     conn.close()
@@ -1508,6 +1529,25 @@ def xui_credits():
         conn.close()
 
 
+def _count_xui_expiring_buckets(lines):
+    """
+    Count XUI lines expiring within 3 and 7 days from get_lines_expiring_within results.
+    count_7d includes the 3-day set. Uses days_left (negative = already expired).
+    """
+    count_3d = 0
+    count_7d = 0
+    for item in lines or []:
+        try:
+            days_left = float(item.get("days_left"))
+        except (TypeError, ValueError):
+            continue
+        if days_left <= 7:
+            count_7d += 1
+        if days_left <= 3:
+            count_3d += 1
+    return count_3d, count_7d
+
+
 @app.route("/xui/expiring-week", methods=["GET"])
 def xui_expiring_week():
     """Return JSON payload of live XUI credits and lines expiring within 7 days."""
@@ -1546,7 +1586,13 @@ def xui_expiring_week():
                 item["local_email"] = ""
                 item["local_expiry"] = ""
 
-        return jsonify({"credits": credits, "lines": lines})
+        count_3d, count_7d = _count_xui_expiring_buckets(lines)
+        return jsonify({
+            "credits": credits,
+            "lines": lines,
+            "count_3d": count_3d,
+            "count_7d": count_7d,
+        })
     except XUIClientError as e:
         return jsonify({"error": str(e)}), 400
     except Exception as e:
@@ -1611,7 +1657,11 @@ def _prune_renewal_reminder_map(reminder_map, now=None):
 
 
 def _apply_renewal_reminder_flags(subscribers, reminder_map, now=None):
-    """Attach reminder_sent_at / reminded_recently onto subscriber dicts."""
+    """Attach reminder_sent_at / reminded_recently onto subscriber dicts.
+
+    Chip only shows within 30 days AND while the account still needs attention
+    (expiring this month or already expired). Active/up-to-date rows hide it.
+    """
     now = now or datetime.now()
     recent_cutoff = now - timedelta(days=REMINDER_RECENT_DAYS)
     for sub in subscribers:
@@ -1620,8 +1670,39 @@ def _apply_renewal_reminder_flags(subscribers, reminder_map, now=None):
         if isinstance(entry, dict):
             reminded_at = _parse_reminder_at(entry.get("reminded_at"))
         sub["reminder_sent_at"] = reminded_at.strftime("%Y-%m-%d %H:%M:%S") if reminded_at else ""
-        sub["reminded_recently"] = bool(reminded_at and reminded_at >= recent_cutoff)
+        still_due = sub.get("expiry_status") in ("expiring_month", "expired")
+        sub["reminded_recently"] = bool(
+            reminded_at and reminded_at >= recent_cutoff and still_due
+        )
     return subscribers
+
+
+def _clear_renewal_reminders(conn, subscriber_ids):
+    """Remove reminder flags for subscriber IDs (e.g. after a successful extend)."""
+    ids = []
+    seen = set()
+    for raw in subscriber_ids or []:
+        try:
+            sid = int(raw)
+        except (TypeError, ValueError):
+            continue
+        if sid <= 0 or sid in seen:
+            continue
+        seen.add(sid)
+        ids.append(sid)
+    if not ids:
+        return 0
+
+    reminder_map = _load_renewal_reminder_map(conn)
+    removed = 0
+    for sid in ids:
+        key = str(sid)
+        if key in reminder_map:
+            reminder_map.pop(key, None)
+            removed += 1
+    if removed:
+        _save_renewal_reminder_map(conn, reminder_map)
+    return removed
 
 
 @app.route("/xui/stale-accounts", methods=["GET"])

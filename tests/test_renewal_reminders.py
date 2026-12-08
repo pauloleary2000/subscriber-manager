@@ -74,3 +74,31 @@ def test_prune_drops_entries_older_than_90_days():
     pruned = app_module._prune_renewal_reminder_map(reminder_map, now=now)
     assert "1" in pruned
     assert "2" not in pruned
+
+
+def test_quick_extend_clears_reminder_flag(admin_client, store):
+    recent = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    store.settings["renewal_reminders"] = json.dumps({
+        "2": {"reminded_at": recent, "userid": "bob02", "email": "bob@example.com"},
+        "1": {"reminded_at": recent, "userid": "alice01", "email": "alice@example.com"},
+    })
+    resp = admin_client.post("/extend/2", data={"months": "3"}, follow_redirects=False)
+    assert resp.status_code in (302, 303)
+    reminder_map = json.loads(store.settings.get("renewal_reminders") or "{}")
+    assert "2" not in reminder_map
+    assert "1" in reminder_map
+
+
+def test_active_account_hides_and_clears_reminder_on_index(admin_client, store):
+    # Alice is active (expiry ~40d out); seed a reminder that should clear on load
+    recent = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    store.settings["renewal_reminders"] = json.dumps({
+        "1": {"reminded_at": recent, "userid": "alice01", "email": "alice@example.com"},
+        "2": {"reminded_at": recent, "userid": "bob02", "email": "bob@example.com"},
+    })
+    html = admin_client.get("/").get_data(as_text=True)
+    reminder_map = json.loads(store.settings.get("renewal_reminders") or "{}")
+    assert "1" not in reminder_map  # active -> cleared
+    assert "2" in reminder_map  # still expiring
+    # Bob (expiring) can still show the chip; Alice should not
+    assert 'data-reminder-cell="2"' in html
