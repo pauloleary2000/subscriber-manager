@@ -343,6 +343,11 @@ exemption), and refreshes the MariaDB ConfigMap `init.sql`.
 - **CRC MicroShift** (no BuildConfig APIs): build/load the image locally into the
   CRC VM and apply manifests without `buildconfig.yaml` — see the OCP README.
 
+The first sno-lab-1 GitOps bring-up needed several cluster/repo fixes (Argo RBAC,
+enable internal registry with RWO PVC, ImageStream digest ignoreDifferences,
+DNS). Those are documented under **“First deploy on sno-lab-1 — what failed, what
+fixed it”** in the OCP README.
+
 ## Regression tests
 
 Flask route/API regression suite (mocked DB + mocked XUI — no live MySQL/XUI required):
