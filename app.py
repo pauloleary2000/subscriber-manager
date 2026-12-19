@@ -15,7 +15,7 @@ import os
 from pathlib import Path
 import re
 import calendar
-from datetime import datetime, date, timedelta
+from datetime import datetime, date, timedelta, timezone
 from flask import jsonify, Flask, render_template, request, redirect, url_for, flash, session
 import mysql.connector
 from dotenv import load_dotenv
@@ -2779,10 +2779,13 @@ def system_status():
         xui_res = f_xui.result()
         web_res = f_web.result()
 
+    now_utc = datetime.now(timezone.utc)
     return jsonify({
         "xui": xui_res,
         "webplayer": web_res,
-        "checked_at": datetime.now().strftime("%I:%M:%S %p").lstrip("0"),
+        # ISO for browser-local formatting; checked_at kept as a UTC fallback string.
+        "checked_at_iso": now_utc.isoformat().replace("+00:00", "Z"),
+        "checked_at": now_utc.strftime("%I:%M:%S %p").lstrip("0") + " UTC",
     })
 
 
