@@ -655,6 +655,73 @@ class XUIClient:
 
         return line_id, new_exp_formatted, pkg_id, pkg_name
 
+    def set_line_password(self, password, username=None, line_id=None):
+        """
+        Set a line password without changing package/expiry (no credit spend).
+        Re-posts the existing line form fields plus the new password.
+        """
+        password = "" if password is None else str(password)
+        if not password:
+            raise XUIClientError("password is required.")
+        if len(password) < 4:
+            raise XUIClientError("password must be at least 4 characters.")
+
+        line_id = str(line_id or "").strip()
+        username = (username or "").strip()
+        if not line_id:
+            if not username:
+                raise XUIClientError("username or line_id is required.")
+            line_id = self.find_line_id(username)
+        if not line_id.isdigit():
+            raise XUIClientError(f"Invalid XUI line id '{line_id}'.")
+
+        self.verify_session()
+        defaults = self.get_line_form_defaults(line_id)
+        uname = (defaults.get("username") or username or "").strip()
+        if not uname:
+            raise XUIClientError(f"Could not read username for line id {line_id}.")
+
+        # Omit package_* so the panel does not treat this as a paid renew.
+        multipart_fields = [
+            ("edit", (None, str(line_id))),
+            ("bouquets_selected", (None, "")),
+            ("username", (None, uname)),
+            ("password", (None, password)),
+            ("member_id", (None, str(defaults.get("member_id") or self.member_id))),
+            ("orig_package", (None, defaults.get("orig_package") or "")),
+            ("max_connections", (None, str(defaults.get("max_connections") or "1"))),
+            ("exp_date", (None, defaults.get("exp_date") or "")),
+            ("contact", (None, defaults.get("contact") or "")),
+            ("reseller_notes", (None, defaults.get("reseller_notes") or "")),
+            ("isp_clear", (None, defaults.get("isp_clear") or "")),
+        ]
+        for b_id in defaults.get("bouquets") or []:
+            multipart_fields.append(("bouquets_selected[]", (None, str(b_id))))
+
+        post_headers = {
+            "X-Requested-With": "XMLHttpRequest",
+            "Referer": f"{self.base_url}/line?id={line_id}",
+        }
+        post_url = f"{self.base_url}/post.php?action=line"
+        res = self.session.post(post_url, files=multipart_fields, headers=post_headers, timeout=20)
+        res.raise_for_status()
+
+        try:
+            body = res.json()
+            if isinstance(body, dict) and body.get("result") is False:
+                raise XUIClientError(
+                    body.get("message") or body.get("error") or "XUI rejected the password change."
+                )
+        except ValueError:
+            if "/login" in (res.url or "") or 'name="password"' in (res.text or ""):
+                raise XUIClientError("XUI session expired during password save. Sign in again.")
+
+        return {
+            "ok": True,
+            "line_id": line_id,
+            "username": uname,
+        }
+
     def get_all_lines(self, include_trials=False):
         """
         Fetches all XUI lines from table.php with parsed username, status,

@@ -53,6 +53,7 @@ Admin UI captures. Subscriber names/emails in list views are blurred or omitted.
 - **Quick extend** — +1M / +3M / +1Y (local DB, optionally synced to XUI)
 - **Bulk extend** — expired & expiring-this-month accounts, shared User ID aware
 - **XUI Sync** — automatic reseller login to fetch/refresh `PHPSESSID`, credits, lines expiring in 7 days, Find Next Slot (manual cookie paste still available); compact status lights for XUI / Expiry / Webplayer plus a warning banner when lines expire within 3 or 7 days (admin)
+- **Bulk Password Reset** — set one shared password on all or selected non-trial XUI lines (admin; type `RESET` to confirm)
 - **Expired XUI** — scan lines expired ~3+ months, Gmail deletion warnings (saved or one-time email), then disable or permanently delete lines in XUI (admin)
 - **UserID Map** — allocation overview of shared accounts / connections
 - **Notify Expiring** — per-subscriber and BCC renewal email helpers (Gmail); a **Reminded** chip shows for 30 days after a payment-reminder compose is opened
@@ -79,6 +80,7 @@ Admin UI captures. Subscriber names/emails in list views are blurred or omitted.
 | Telegram messages (read; if `TELEGRAM_ENABLED`) | ✓ | ✓ |
 | XUI Sync (auto login / cookie) / credits / extend / bulk extend | | ✓ |
 | Expired XUI scan / warn / disable / delete | | ✓ |
+| Bulk XUI password reset | | ✓ |
 | Announcement Email | | ✓ |
 | Delete subscriber | | ✓ |
 | Activity Log / Backup DB / Restore DB / system status | | ✓ |
@@ -106,7 +108,7 @@ podman exec subscriber-web python -c "from werkzeug.security import generate_pas
 
 ```
 app.py                  # Flask routes, auth, XUI/Telegram/Test Service
-xui_client.py           # XUI panel client (login, session, credits, extend, slots, disable/delete)
+xui_client.py           # XUI panel client (login, session, credits, extend, slots, disable/delete, password)
 templates/
   login.html
   index.html            # Thin shell — includes partials below
@@ -226,6 +228,17 @@ stay in the hover tooltip. **Expiry** is green when nothing is due within 7 days
 amber/rose shows `3d/7d` counts and also raises a dismissible warning banner with
 **Open Expiring (7d)**. Click **Expiry** to open that modal.
 
+## Bulk XUI Password Reset
+
+Admin-only global credential reset for panel lines (does **not** spend credits):
+
+1. **XUI → Bulk Password Reset** (requires an active XUI session).
+2. Enter / confirm the new shared password.
+3. Choose **Selected lines** (checkbox list) or **All non-trial lines**.
+4. Type **RESET**, confirm the browser prompt, then run.
+
+Trials and disabled/banned lines are skipped for “all”. Failures are reported per username in the result dialog and Activity Log.
+
 ## Notify Expiring / Reminded chip
 
 Opening a payment-reminder compose (Notify Expiring single/bulk, or row **Email**
@@ -342,6 +355,7 @@ Coverage in `tests/`:
 - Expired XUI scan + mark-notified + disable/delete (fake `XUIClient`)
 - Renewal reminder mark-sent + 30-day Reminded chip
 - XUI expiring 3d/7d banner counts (fake `XUIClient`)
+- Bulk XUI password reset (admin gate + selected/all scopes)
 - XUI automated login / PHPSESSID refresh (HTTP mocked)
 - Revenue & Credits ledger, monthly summary, rates, and extension auto-logging
 - Date/email helpers

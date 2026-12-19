@@ -77,6 +77,8 @@ ADMIN_ONLY_ENDPOINTS = {
     "xui_stale_mark_notified",
     "xui_stale_line_action",
     "xui_extend_week",
+    "xui_bulk_password",
+    "xui_bulk_password_lines",
     "backup_database",
     "restore_database",
     "get_events",
@@ -1931,6 +1933,146 @@ def mark_subscribers_reminded():
             "ids": marked,
             "count": len(marked),
         })
+    finally:
+        conn.close()
+
+
+@app.route("/xui/bulk-password/lines", methods=["GET"])
+def xui_bulk_password_lines():
+    """List non-trial XUI lines for the bulk password UI (admin)."""
+    if "user" not in session:
+        return jsonify({"error": "Not authenticated"}), 401
+    conn = get_db_connection()
+    try:
+        xui_enabled = get_setting(conn, "xui_enabled", os.getenv("XUI_ENABLED", "true")) == "true"
+        if not xui_enabled:
+            return jsonify({"error": "XUI sync is currently disabled."}), 400
+        client = get_verified_xui_client(conn)
+        lines = client.get_all_lines(include_trials=False)
+        # Exclude disabled/banned by default for selection list clarity
+        active = [ln for ln in lines if not ln.get("is_disabled")]
+        return jsonify({
+            "ok": True,
+            "count": len(active),
+            "lines": [
+                {
+                    "line_id": ln.get("line_id"),
+                    "username": ln.get("username"),
+                    "max_connections": ln.get("max_connections"),
+                    "exp_date": ln.get("exp_date"),
+                }
+                for ln in active
+            ],
+        })
+    except XUIClientError as e:
+        return jsonify({"error": str(e)}), 400
+    except Exception as e:
+        return jsonify({"error": f"Unexpected XUI error: {e}"}), 500
+    finally:
+        conn.close()
+
+
+@app.route("/xui/bulk-password", methods=["POST"])
+def xui_bulk_password():
+    """
+    Set the same password on many XUI lines (global reset).
+    Body JSON:
+      {
+        "password": "...",
+        "confirm_password": "...",
+        "scope": "all" | "selected",
+        "usernames": ["uid1", ...]   # required when scope=selected
+        "confirm_text": "RESET"      # must match exactly
+      }
+    """
+    if "user" not in session:
+        return jsonify({"error": "Not authenticated"}), 401
+
+    payload = request.get_json(silent=True) or {}
+    password = payload.get("password")
+    confirm_password = payload.get("confirm_password")
+    scope = (payload.get("scope") or "selected").strip().lower()
+    confirm_text = (payload.get("confirm_text") or "").strip()
+
+    if confirm_text != "RESET":
+        return jsonify({"error": "Type RESET to confirm this bulk password change."}), 400
+    if password is None or str(password) == "":
+        return jsonify({"error": "password is required."}), 400
+    password = str(password)
+    if password != str(confirm_password or ""):
+        return jsonify({"error": "password and confirm_password do not match."}), 400
+    if len(password) < 4:
+        return jsonify({"error": "password must be at least 4 characters."}), 400
+    if scope not in ("all", "selected"):
+        return jsonify({"error": "scope must be 'all' or 'selected'."}), 400
+
+    conn = get_db_connection()
+    try:
+        xui_enabled = get_setting(conn, "xui_enabled", os.getenv("XUI_ENABLED", "true")) == "true"
+        if not xui_enabled:
+            return jsonify({"error": "XUI sync is currently disabled."}), 400
+
+        client = get_verified_xui_client(conn)
+        targets = []
+        if scope == "all":
+            for ln in client.get_all_lines(include_trials=False):
+                if ln.get("is_disabled"):
+                    continue
+                uname = (ln.get("username") or "").strip()
+                if uname:
+                    targets.append({"username": uname, "line_id": ln.get("line_id")})
+        else:
+            raw = payload.get("usernames") or []
+            if isinstance(raw, str):
+                raw = [raw]
+            seen = set()
+            for u in raw:
+                uname = str(u).strip()
+                key = uname.lower()
+                if not uname or key in seen:
+                    continue
+                seen.add(key)
+                targets.append({"username": uname, "line_id": None})
+
+        if not targets:
+            return jsonify({"error": "No XUI lines selected."}), 400
+
+        succeeded = []
+        failed = []
+        for item in targets:
+            uname = item["username"]
+            try:
+                client.set_line_password(
+                    password=password,
+                    username=uname,
+                    line_id=item.get("line_id"),
+                )
+                succeeded.append(uname)
+            except Exception as e:
+                failed.append({"username": uname, "error": str(e)})
+
+        log_event(
+            "Renewal / XUI",
+            "Bulk XUI Password Reset",
+            f"scope={scope} · set password on {len(succeeded)} line(s)"
+            + (f", {len(failed)} failed" if failed else "")
+            + ": "
+            + ", ".join(succeeded[:12])
+            + ("..." if len(succeeded) > 12 else ""),
+            conn=conn,
+        )
+        return jsonify({
+            "ok": True,
+            "scope": scope,
+            "succeeded": succeeded,
+            "failed": failed,
+            "success_count": len(succeeded),
+            "fail_count": len(failed),
+        })
+    except XUIClientError as e:
+        return jsonify({"error": str(e)}), 400
+    except Exception as e:
+        return jsonify({"error": f"Unexpected XUI error: {e}"}), 500
     finally:
         conn.close()
 
