@@ -384,8 +384,10 @@ UI popups that need a real browser (Gmail compose, live webplayer cookie login) 
 - Telegram is **off by default** (`TELEGRAM_ENABLED=false`). When enabled, it needs a one-time Telethon session under `tg_session/` (gitignored) and API id/hash via admin UI or env — no secrets are hardcoded in the repo.
 - UI is a single-page dashboard (`templates/index.html`) with grouped dropdown nav and
   role-gated controls enforced in the template and on the server (`ADMIN_ONLY_ENDPOINTS`).
-- Unauthenticated `GET /healthz` returns DB probe JSON for container liveness/readiness
-  (used by the OpenShift Deployment probes).
+- Unauthenticated `GET /livez` is process liveness (no DB). `GET /healthz` probes the DB
+  for readiness. OpenShift uses `/livez` for liveness and `/healthz` for readiness.
+- Set a stable `SECRET_KEY` in `.env` / the OCP Secret (required for correct sessions under
+  gunicorn). `SESSION_COOKIE_SECURE=true` on TLS frontends (set in the OCP Deployment).
 - Changing `.env` requires recreating `subscriber-web` with `--env-file .env` (see rebuild commands above).
 - Empty `XUI_USERNAME` / `XUI_PASSWORD` still allows one-shot Sign in from the XUI Sync
   modal; automatic cookie refresh needs those env values (or a valid saved `PHPSESSID`).

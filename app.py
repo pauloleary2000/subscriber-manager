@@ -9,6 +9,7 @@ line extensions with the XUI One reseller panel.
 
 import hmac
 from werkzeug.security import check_password_hash
+from werkzeug.middleware.proxy_fix import ProxyFix
 import json
 import os
 from pathlib import Path
@@ -23,7 +24,11 @@ from xui_client import XUIClient, XUIClientError
 load_dotenv()
 
 app = Flask(__name__)
-app.secret_key = os.urandom(24)
+# Stable key required for multi-process gunicorn; Secret/env must set SECRET_KEY in prod.
+_secret_key = (os.getenv("SECRET_KEY") or "").strip()
+app.secret_key = _secret_key if _secret_key else os.urandom(24)
+# Trust OpenShift router / Cloudflare Tunnel forwarded headers (one hop).
+app.wsgi_app = ProxyFix(app.wsgi_app, x_for=1, x_proto=1, x_host=1)
 
 TABLE = os.getenv("TABLE_NAME", "subscribers")
 
@@ -43,9 +48,17 @@ Cheers
 Ottawa IPTV"""
 
 
+def _env_bool(name, default=False):
+    raw = os.getenv(name)
+    if raw is None or str(raw).strip() == "":
+        return default
+    return str(raw).strip().lower() in ("1", "true", "yes", "on")
+
+
 app.config.update(
     SESSION_COOKIE_HTTPONLY=True,
     SESSION_COOKIE_SAMESITE="Lax",
+    SESSION_COOKIE_SECURE=_env_bool("SESSION_COOKIE_SECURE", False),
     PERMANENT_SESSION_LIFETIME=timedelta(days=7),
 )
 
@@ -166,7 +179,7 @@ def forbid_staff_response():
 
 @app.before_request
 def require_login():
-    if request.endpoint in ("login", "static", "healthz"):
+    if request.endpoint in ("login", "static", "healthz", "livez"):
         return None
     if not admin_auth_configured():
         if request.endpoint != "login":
@@ -3172,9 +3185,15 @@ def finance_save_settings():
         conn.close()
 
 
+@app.route("/livez", methods=["GET"])
+def livez():
+    """Process liveness — no DB dependency (MariaDB blips must not kill the web pod)."""
+    return jsonify({"status": "ok"}), 200
+
+
 @app.route("/healthz", methods=["GET"])
 def healthz():
-    """Unauthenticated liveness/readiness probe for container platforms."""
+    """Readiness probe — requires a working DB connection."""
     conn = None
     try:
         conn = get_db_connection()
