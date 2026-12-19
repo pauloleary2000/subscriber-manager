@@ -288,8 +288,10 @@ Local subscriber rows are **not** deleted when an XUI line is disabled or remove
 - **System → Restore DB** uploads a previous dump and replaces the table (admin only; destructive).
   The browser submits restore via `fetch()` **POST** so OpenShift/CRC edge
   `http→https` redirects cannot turn the upload into a GET (which previously
-  produced **405 Method Not Allowed**). Prefer the **https://** app URL when
-  using a TLS Route.
+  produced **405 Method Not Allowed**). Always use the **https://** app URL on a
+  TLS Route. If the UI jumps back to the login screen after Submit, sign in again
+  over https and retry (a mid-upload auth redirect is followed by the restore
+  `fetch` and looks like a logout).
 
 ## Revenue & Credits
 
@@ -320,21 +322,24 @@ need existing subscriber rows / saved XUI session settings.
 
 ## OpenShift / CRC
 
-Application manifests and the restricted SCC image live in the sibling repo
+Production-style deploy uses **OpenShift GitOps (Argo CD)** plus an in-cluster
+Git-source BuildConfig. Manifests live in the sibling repo
 `../subscriber-manager-ocp`.
 
 ```bash
 cd ../subscriber-manager-ocp
 ./sync-from-podman.sh ../subscriber-manager
-# then follow that repo's README
+git add -A && git commit && git push   # triggers BuildConfig → ImageStream roll
+# Bootstrap / secrets / registry: see that repo's README
 ```
 
 `sync-from-podman.sh` copies `app.py`, `xui_client.py`, `requirements.txt`,
 `init.sql`, and `templates/`, ensures unauthenticated `/healthz` (and the login
 exemption), and refreshes the MariaDB ConfigMap `init.sql`.
 
-- **Full OpenShift** (BuildConfig / ImageStream / internal registry): use
-  `oc apply -k manifests/` + `oc start-build`.
+- **Full OpenShift (GitOps):** Argo Application syncs `manifests/`; BuildConfig
+  builds from the OCP GitHub `main` branch into the internal ImageStream
+  (registry must be Managed; SNO + LVMS needs a RWO PVC).
 - **CRC MicroShift** (no BuildConfig APIs): build/load the image locally into the
   CRC VM and apply manifests without `buildconfig.yaml` — see the OCP README.
 
@@ -343,9 +348,13 @@ exemption), and refreshes the MariaDB ConfigMap `init.sql`.
 Flask route/API regression suite (mocked DB + mocked XUI — no live MySQL/XUI required):
 
 ```bash
-pip install -r requirements-dev.txt
-pytest
+./scripts/run-tests.sh
+# or: pip install -r requirements-dev.txt && pytest
 ```
+
+Known gap: `tests/test_finance.py::test_staff_blocked_from_finance_endpoints_and_ui`
+asserts the finance pill markup is absent for staff; staff finance **API** calls
+are correctly 403, but the pill JS id still appears in the shared dashboard HTML.
 
 Coverage in `tests/`:
 
