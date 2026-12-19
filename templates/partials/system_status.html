@@ -51,7 +51,20 @@ function refreshSystemStatus() {
             applyServiceBadge("xui", data.xui);
             applyServiceBadge("webplayer", data.webplayer);
             const ts = document.getElementById("statusCheckedAt");
-            if (ts && data.checked_at) ts.textContent = data.checked_at;
+            if (ts) {
+                if (data.checked_at_iso) {
+                    const d = new Date(data.checked_at_iso);
+                    ts.textContent = Number.isNaN(d.getTime())
+                        ? (data.checked_at || "")
+                        : d.toLocaleTimeString(undefined, {
+                            hour: "numeric",
+                            minute: "2-digit",
+                            second: "2-digit",
+                        });
+                } else if (data.checked_at) {
+                    ts.textContent = data.checked_at;
+                }
+            }
         })
         .catch(() => {
             applyServiceBadge("xui", { state: "down", label: "Check failed", detail: "Check failed" });
