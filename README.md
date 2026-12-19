@@ -83,7 +83,7 @@ Admin UI captures. Subscriber names/emails in list views are blurred or omitted.
 | Bulk XUI password reset | | ✓ |
 | Announcement Email | | ✓ |
 | Delete subscriber | | ✓ |
-| Activity Log / Backup DB / Restore DB / system status | | ✓ |
+| Activity Log / Backup DB / Restore DB / About / system status | | ✓ |
 | Revenue & Credits summary / ledger / rates | | ✓ |
 | Onboarding defaults / Telegram Setup (if enabled) | | ✓ |
 

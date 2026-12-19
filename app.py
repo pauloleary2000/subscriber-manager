@@ -102,6 +102,7 @@ ADMIN_ONLY_ENDPOINTS = {
     "finance_add_entry",
     "finance_delete_entry",
     "finance_save_settings",
+    "app_about",
 }
 
 
@@ -169,6 +170,7 @@ def forbid_staff_response():
         or request.path.startswith("/system-status")
         or request.path.startswith("/backup-db")
         or request.path.startswith("/restore-db")
+        or request.path.startswith("/about")
         or request.accept_mimetypes.best == "application/json"
     )
     if wants_json:
@@ -3183,6 +3185,42 @@ def finance_save_settings():
         return jsonify({"ok": True, "config": get_finance_config(conn)})
     finally:
         conn.close()
+
+
+def get_app_build_info():
+    """Deploy identity for About — prefer OpenShift build env, then generic commit env."""
+    commit = (
+        (os.getenv("OPENSHIFT_BUILD_COMMIT") or "").strip()
+        or (os.getenv("SOURCE_GIT_COMMIT") or "").strip()
+        or (os.getenv("GIT_COMMIT") or "").strip()
+    )
+    short = commit[:12] if commit else ""
+    ref = (
+        (os.getenv("OPENSHIFT_BUILD_REFERENCE") or "").strip()
+        or (os.getenv("SOURCE_GIT_REF") or "").strip()
+        or (os.getenv("GIT_REF") or "").strip()
+        or "unknown"
+    )
+    build_name = (os.getenv("OPENSHIFT_BUILD_NAME") or "").strip()
+    build_ns = (os.getenv("OPENSHIFT_BUILD_NAMESPACE") or "").strip()
+    source = (os.getenv("OPENSHIFT_BUILD_SOURCE") or "").strip()
+    platform = "openshift" if (build_name or os.getenv("KUBERNETES_SERVICE_HOST")) else "local"
+    return {
+        "app": "Subscriber Manager",
+        "platform": platform,
+        "commit": commit or None,
+        "commit_short": short or "unknown",
+        "ref": ref,
+        "build_name": build_name or None,
+        "build_namespace": build_ns or None,
+        "source_repo": source or None,
+    }
+
+
+@app.route("/about", methods=["GET"])
+def app_about():
+    """Admin About panel — commit / build identity for verifying GitOps rollouts."""
+    return jsonify(get_app_build_info())
 
 
 @app.route("/livez", methods=["GET"])
